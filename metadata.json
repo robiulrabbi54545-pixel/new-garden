@@ -1,0 +1,6 @@
+{
+  "name": "Rabbi's Garden",
+  "description": "Handcrafted Cha, Coffee & Sweet Gift Hampers in Khulna, Bangladesh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
