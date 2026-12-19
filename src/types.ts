@@ -22,6 +22,7 @@ export interface Product {
   whatsInside: string[];
   imageUrl: string;
   featured?: boolean;
+  isActive?: boolean;
   createdAt: string;
 }
 

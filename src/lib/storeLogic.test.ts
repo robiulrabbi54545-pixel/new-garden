@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import {
   addToCart,
   calculateCartTotals,
+  countActiveHampers,
+  createLoginRateLimiter,
   filterProducts,
   formatBDT,
+  generateUniqueOrderNumber,
   getCartCount,
   normalizeCredentialInput,
   parseWhatsInside,
@@ -186,15 +189,15 @@ test('admin profile, password change, store settings, and custom delivery rates 
   assert.ok(
     validatePasswordChangeInput({
       currentPassword: 'old',
-      newPassword: '123',
-      confirmPassword: '123',
+      newPassword: 'ShortPass1!',
+      confirmPassword: 'ShortPass1!',
     })
   );
   assert.equal(
     validatePasswordChangeInput({
       currentPassword: 'old',
-      newPassword: 'NewPassword123',
-      confirmPassword: 'NewPassword123',
+      newPassword: 'StrongPassword123!',
+      confirmPassword: 'StrongPassword123!',
     }),
     null
   );
@@ -223,4 +226,38 @@ test('admin profile, password change, store settings, and custom delivery rates 
   assert.equal(customTotals.deliveryCharge, 80);
   assert.equal(customTotals.total, 1330);
 });
+
+test('countActiveHampers counts only active qualifying hampers', () => {
+  const catalog: Product[] = [
+    { ...sampleProducts[0], category: 'Gift Boxes', isActive: true },
+    { ...sampleProducts[1], category: 'Honey & Mugs', name: 'Sundarban Honey & Mug Set', isActive: true },
+    { ...sampleProducts[2], category: 'Tea & Coffee', name: 'Khulna Evening Coffee Hamper', isActive: true },
+    { ...sampleProducts[0], id: 4, category: 'Gift Boxes', name: 'Inactive Box', isActive: false },
+  ];
+  assert.equal(countActiveHampers(catalog), 2);
+});
+
+test('generateUniqueOrderNumber retries on collisions and stays unpredictable', () => {
+  const existing = new Set(['RG-AAAAAAAA']);
+  const tokens = ['AAAAAAAA', 'BBBB1234'];
+  let idx = 0;
+  const generated = generateUniqueOrderNumber(existing, () => tokens[idx++]);
+  assert.equal(generated, 'RG-BBBB1234');
+});
+
+test('login rate limiter blocks repeated failures and resets on clear', () => {
+  const limiter = createLoginRateLimiter({ maxAttempts: 5, windowMs: 60_000 });
+  const key = 'admin@example.com|127.0.0.1';
+  for (let i = 0; i < 4; i += 1) {
+    limiter.hit(key, 1000);
+    assert.equal(limiter.check(key, 1000).allowed, true);
+  }
+  limiter.hit(key, 1000);
+  const blocked = limiter.check(key, 1000);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSeconds > 0);
+  limiter.clear(key);
+  assert.equal(limiter.check(key, 1000).allowed, true);
+});
+
 

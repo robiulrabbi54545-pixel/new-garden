@@ -12,17 +12,34 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        // 1. Seed default Admin account (update profile, photo & password inside /admin/settings)
-        Admin::updateOrCreate(
-            ['email' => 'admin@rabbisgarden.com'],
-            [
-                'name' => "Rabbi's Garden Admin",
-                'phone' => '+880 1700-000000',
-                'password' => Hash::make('RabbisGarden2026!'),
-            ]
-        );
+        // 1. Seed initial Admin account safely WITHOUT overwriting existing records or exposing default passwords
+        $seedEmail = strtolower(trim((string) config('admin.seed_email', '')));
+        $seedName = trim((string) config('admin.seed_name', "Rabbi's Garden Admin"));
+        $seedPhone = trim((string) config('admin.seed_phone', ''));
+        $seedPassword = trim((string) config('admin.seed_password', ''));
 
-        // 2. Seed default Store Settings
+        if (Admin::count() === 0) {
+            if ($seedEmail !== '' && strlen($seedPassword) >= 12) {
+                Admin::create([
+                    'name' => $seedName !== '' ? $seedName : "Rabbi's Garden Admin",
+                    'email' => $seedEmail,
+                    'phone' => $seedPhone !== '' ? $seedPhone : null,
+                    'password' => Hash::make($seedPassword),
+                ]);
+            } elseif (app()->environment('production')) {
+                $this->command?->warn(
+                    'Skipping admin seed in production: set ADMIN_EMAIL and a strong ADMIN_PASSWORD (min 12 chars) in .env or run `php artisan admin:setup`.'
+                );
+            } else {
+                $this->command?->warn(
+                    'No admin account created. Set ADMIN_EMAIL and ADMIN_PASSWORD (min 12 chars) in .env or run `php artisan admin:setup`.'
+                );
+            }
+        } else {
+            $this->command?->info('Existing admin account preserved — DatabaseSeeder never overwrites admin credentials.');
+        }
+
+        // 2. Seed default Store Settings (non-destructive)
         StoreSetting::firstOrCreate([], [
             'store_name' => "Rabbi's Garden",
             'tagline' => 'Handcrafted Cha, Coffee & Sweet Gift Hampers',

@@ -9,7 +9,10 @@ use App\Models\StoreSetting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
 
 class AdminController extends Controller
 {
@@ -31,15 +34,28 @@ class AdminController extends Controller
 
         $email = strtolower(trim($validated['email']));
         $password = trim($validated['password']);
+        $throttleKey = Str::transliterate($email . '|' . $request->ip());
+        $maxAttempts = (int) config('admin.login_max_attempts', 5);
+        $decaySeconds = (int) config('admin.login_decay_seconds', 60);
+
+        if (RateLimiter::tooManyAttempts($throttleKey, $maxAttempts)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+            return back()
+                ->withInput($request->only('email'))
+                ->with('error', "Too many failed login attempts. Please try again in {$seconds} seconds.");
+        }
 
         $admin = Admin::whereRaw('LOWER(email) = ?', [$email])->first();
 
         if ($admin && Hash::check($password, $admin->password)) {
+            RateLimiter::clear($throttleKey);
             session(['admin_id' => $admin->id, 'admin_email' => $admin->email]);
             $request->session()->regenerate();
 
             return redirect()->route('admin.dashboard')->with('success', "Welcome back, {$admin->name}.");
         }
+
+        RateLimiter::hit($throttleKey, $decaySeconds);
 
         return back()
             ->withInput($request->only('email'))
@@ -72,7 +88,29 @@ class AdminController extends Controller
             });
         }
 
-        $products = Product::latest()->get();
+        $productQuery = Product::query()->latest();
+        $productSearch = trim((string) $request->query('product_search', ''));
+
+        if ($productSearch !== '') {
+            $productQuery->where(function ($q) use ($productSearch) {
+                $q->where('name', 'like', "%{$productSearch}%")
+                  ->orWhere('slug', 'like', "%{$productSearch}%")
+                  ->orWhere('category', 'like', "%{$productSearch}%")
+                  ->orWhere('description', 'like', "%{$productSearch}%")
+                  ->orWhere('whats_inside', 'like', "%{$productSearch}%");
+            });
+        }
+
+        $products = $productQuery->get();
+        $activeHampersCount = Schema::hasColumn('products', 'is_active')
+            ? Product::activeHampers()->count()
+            : Product::query()
+                ->where(function ($q) {
+                    $q->where('category', 'Gift Boxes')
+                      ->orWhereRaw('LOWER(name) LIKE ?', ['%hamper%']);
+                })
+                ->count();
+
         $orders = $orderQuery->get();
         $allOrders = Order::all();
         $totalRevenue = $allOrders->sum('total');
@@ -83,6 +121,8 @@ class AdminController extends Controller
 
         return view('admin.dashboard', compact(
             'products',
+            'activeHampersCount',
+            'productSearch',
             'orders',
             'totalRevenue',
             'completedRevenue',
@@ -267,8 +307,8 @@ class AdminController extends Controller
         $admin = Admin::findOrFail(session('admin_id'));
 
         $validated = $request->validate([
-            'current_password' => 'required|string',
-            'new_password' => 'required|string|min:6|confirmed',
+            'current_password' => ['required', 'string'],
+            'new_password' => ['required', 'string', Password::min(12), 'confirmed'],
         ]);
 
         if (!Hash::check(trim($validated['current_password']), $admin->password)) {

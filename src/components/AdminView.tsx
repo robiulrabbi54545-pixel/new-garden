@@ -25,6 +25,7 @@ import {
   User,
 } from 'lucide-react';
 import {
+  countActiveHampers,
   formatBDT,
   normalizeCredentialInput,
   validateAdminProfileInput,
@@ -612,7 +613,10 @@ export function AdminView({ onStoreChanged, onBackToStore }: AdminViewProps) {
     const q = productSearch.trim().toLowerCase();
     if (!q) return products;
     return products.filter((p) =>
-      [p.name, p.category, p.description].join(' ').toLowerCase().includes(q)
+      [p.name, p.slug, p.category, p.description, ...(p.whatsInside || [])]
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
     );
   }, [products, productSearch]);
 
@@ -829,7 +833,7 @@ export function AdminView({ onStoreChanged, onBackToStore }: AdminViewProps) {
         <div className="glass-panel rounded-2xl p-5">
           <p className="text-xs text-[#A3B1A4]">Active Hampers</p>
           <p className="font-display text-2xl sm:text-3xl font-semibold text-[#F2F5EE] tabular-nums mt-1">
-            {products.length}
+            {countActiveHampers(products)}
           </p>
         </div>
       </section>
@@ -1397,7 +1401,7 @@ export function AdminView({ onStoreChanged, onBackToStore }: AdminViewProps) {
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Min 6 characters"
+                  placeholder="Min 12 characters"
                   className="w-full px-4 py-2.5 rounded-xl bg-white/[0.05] border border-white/[0.14] text-sm text-[#F2F5EE] focus:outline-none focus:border-[#C4D1B8]"
                 />
               </div>

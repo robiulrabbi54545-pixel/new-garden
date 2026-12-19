@@ -50,7 +50,7 @@
         </div>
         <div class="glass-card rounded-2xl p-5">
             <p class="text-xs text-[#A3B1A4]">Active Hampers</p>
-            <p class="font-serif text-2xl font-semibold text-[#F2F5EE] mt-1">{{ $products->count() }}</p>
+            <p class="font-serif text-2xl font-semibold text-[#F2F5EE] mt-1">{{ $activeHampersCount ?? 0 }}</p>
         </div>
     </section>
 
@@ -170,9 +170,27 @@
             </form>
         </section>
 
-        {{-- Product List with Feature, Edit & Delete --}}
+        {{-- Product List with Search, Feature, Edit & Delete --}}
         <section class="lg:col-span-7 glass-card rounded-3xl p-6 space-y-4">
-            <h2 class="font-serif text-xl font-semibold text-[#F2F5EE]">Manage Products</h2>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h2 class="font-serif text-xl font-semibold text-[#F2F5EE]">Manage Products</h2>
+                <form method="GET" action="{{ route('admin.dashboard') }}" class="flex items-center gap-2">
+                    @if (!empty($orderSearch))
+                        <input type="hidden" name="order_search" value="{{ $orderSearch }}">
+                    @endif
+                    @if (!empty($orderStatus) && $orderStatus !== 'All')
+                        <input type="hidden" name="status" value="{{ $orderStatus }}">
+                    @endif
+                    <input
+                        type="search"
+                        name="product_search"
+                        value="{{ $productSearch ?? '' }}"
+                        placeholder="Search name, category..."
+                        class="px-4 py-1.5 rounded-full bg-white/5 border border-white/15 text-xs text-[#F2F5EE]"
+                    >
+                    <button type="submit" class="px-4 py-1.5 rounded-full bg-[#C4D1B8] text-[#132218] text-xs font-semibold">Search</button>
+                </form>
+            </div>
             <div class="divide-y divide-white/10">
                 @forelse ($products as $product)
                     <div class="py-3.5 first:pt-1 last:pb-1 flex items-center gap-4">

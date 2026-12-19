@@ -6,7 +6,9 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { createServer as createViteServer } from 'vite';
 import { SEED_ORDERS, SEED_PRODUCTS } from './src/data/seedProducts';
 import {
+  createLoginRateLimiter,
   DELIVERY_RATES,
+  generateUniqueOrderNumber,
   normalizeCredentialInput,
   parseWhatsInside,
   slugify,
@@ -51,9 +53,26 @@ const UPLOADS_DIR = path.join(ROOT_DIR, 'public', 'uploads', 'products');
 const AVATARS_DIR = path.join(ROOT_DIR, 'public', 'uploads', 'avatars');
 
 const DEFAULT_ADMIN_NAME = "Rabbi's Garden Admin";
-const DEFAULT_ADMIN_EMAIL = 'admin@rabbisgarden.com';
-const DEFAULT_ADMIN_PASSWORD = 'RabbisGarden2026!';
+const DEFAULT_ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@rabbisgarden.com';
 const SESSION_COOKIE = 'rg_admin_session';
+const loginRateLimiter = createLoginRateLimiter({
+  maxAttempts: Math.max(1, Number(process.env.ADMIN_LOGIN_MAX_ATTEMPTS) || 5),
+  windowMs: Math.max(10_000, (Number(process.env.ADMIN_LOGIN_DECAY_SECONDS) || 60) * 1000),
+});
+
+function resolveInitialAdminPassword(): string {
+  const envPass = normalizeCredentialInput(process.env.ADMIN_PASSWORD || '');
+  if (envPass) {
+    if (envPass.length < 12) {
+      throw new Error('ADMIN_PASSWORD must be at least 12 characters long.');
+    }
+    return envPass;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('ADMIN_PASSWORD environment variable is required in production when initializing a new admin store.');
+  }
+  return crypto.randomBytes(16).toString('hex');
+}
 
 const DEFAULT_SETTINGS: StoreSettings = {
   storeName: "Rabbi's Garden",
@@ -89,7 +108,7 @@ function createInitialStore(): StoreData {
       email: DEFAULT_ADMIN_EMAIL,
       phone: '+880 1700-000000',
       avatarUrl: '',
-      passwordHash: hashPassword(DEFAULT_ADMIN_PASSWORD),
+      passwordHash: hashPassword(resolveInitialAdminPassword()),
     },
     settings: { ...DEFAULT_SETTINGS },
     sessionSecret: crypto.randomBytes(32).toString('hex'),
@@ -136,7 +155,7 @@ function readStore(): StoreData {
         email: DEFAULT_ADMIN_EMAIL,
         phone: '+880 1700-000000',
         avatarUrl: '',
-        passwordHash: hashPassword(DEFAULT_ADMIN_PASSWORD),
+        passwordHash: hashPassword(resolveInitialAdminPassword()),
       };
       mutated = true;
     } else {
@@ -407,10 +426,16 @@ async function startServer() {
         : store.settings.deliveryInsideKhulna;
     const total = subtotal + deliveryCharge;
 
+    const existingNumbers = new Set(store.orders.map((o) => o.orderNumber));
+    const uniqueOrderNumber = generateUniqueOrderNumber(
+      existingNumbers,
+      () => crypto.randomBytes(4).toString('hex')
+    );
+
     const id = store.nextOrderId;
     const newOrder: Order = {
       id,
-      orderNumber: `RG-${1040 + id}`,
+      orderNumber: uniqueOrderNumber,
       customerName: String(customerName).trim(),
       phone: String(phone).trim(),
       deliveryArea,
@@ -450,14 +475,30 @@ async function startServer() {
 
     const normalizedEmail = normalizeCredentialInput(email).toLowerCase();
     const normalizedPassword = normalizeCredentialInput(password);
+    const clientIp =
+      String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+      req.ip ||
+      'unknown';
+    const throttleKey = `${normalizedEmail}|${clientIp}`;
+
+    const rateCheck = loginRateLimiter.check(throttleKey);
+    if (!rateCheck.allowed) {
+      res.status(429).json({
+        error: `Too many failed login attempts. Please wait ${rateCheck.retryAfterSeconds} seconds before trying again.`,
+      });
+      return;
+    }
 
     if (
       normalizedEmail !== store.admin.email.toLowerCase() ||
       !verifyPassword(normalizedPassword, store.admin.passwordHash)
     ) {
+      loginRateLimiter.hit(throttleKey);
       res.status(401).json({ error: 'Invalid admin email or password.' });
       return;
     }
+
+    loginRateLimiter.clear(throttleKey);
 
     const token = createSessionToken(store.sessionSecret);
     const isHttps =

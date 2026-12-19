@@ -94,7 +94,7 @@
 
                 <div>
                     <label class="block text-xs text-[#C4D1B8] mb-1">New Password</label>
-                    <input type="password" name="new_password" placeholder="Min 6 characters" required class="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/15 text-sm text-[#F2F5EE]">
+                    <input type="password" name="new_password" placeholder="Min 12 characters" required class="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/15 text-sm text-[#F2F5EE]">
                 </div>
 
                 <div>

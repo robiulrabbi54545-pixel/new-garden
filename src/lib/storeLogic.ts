@@ -205,8 +205,8 @@ export function validateAdminSettingsInput(input: {
     return 'Please enter your current password to save changes.';
   }
   if (newPassword) {
-    if (newPassword.length < 6) {
-      return 'New password must be at least 6 characters long.';
+    if (newPassword.length < 12) {
+      return 'New password must be at least 12 characters long.';
     }
     if (newPassword !== confirmPassword) {
       return 'New password and confirmation do not match.';
@@ -243,8 +243,8 @@ export function validatePasswordChangeInput(input: {
   if (!currentPassword) {
     return 'Please enter your current password.';
   }
-  if (newPassword.length < 6) {
-    return 'New password must be at least 6 characters long.';
+  if (newPassword.length < 12) {
+    return 'New password must be at least 12 characters long.';
   }
   if (newPassword !== confirmPassword) {
     return 'New password and confirmation do not match.';
@@ -274,4 +274,82 @@ export function validateStoreSettingsInput(input: {
   }
   return null;
 }
+
+export function isActiveHamper(product: Product): boolean {
+  if (product.isActive === false) {
+    return false;
+  }
+  return (
+    product.category === 'Gift Boxes' || /\bhamper\b/i.test(product.name)
+  );
+}
+
+export function countActiveHampers(products: Product[]): number {
+  return products.filter(isActiveHamper).length;
+}
+
+export function generateUniqueOrderNumber(
+  existingOrderNumbers: Set<string>,
+  tokenGenerator: () => string,
+  maxAttempts = 10
+): string {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const token = tokenGenerator().replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 8);
+    if (token.length < 6) {
+      continue;
+    }
+    const candidate = `RG-${token}`;
+    if (!existingOrderNumbers.has(candidate)) {
+      return candidate;
+    }
+  }
+  throw new Error('Could not generate a unique order number after multiple attempts.');
+}
+
+export interface LoginRateLimiterOptions {
+  maxAttempts?: number;
+  windowMs?: number;
+}
+
+export function createLoginRateLimiter(options: LoginRateLimiterOptions = {}) {
+  const maxAttempts = options.maxAttempts ?? 5;
+  const windowMs = options.windowMs ?? 60_000;
+  const attempts = new Map<string, { count: number; resetAt: number }>();
+
+  function getEntry(key: string, now: number) {
+    const entry = attempts.get(key);
+    if (!entry || now >= entry.resetAt) {
+      attempts.delete(key);
+      return null;
+    }
+    return entry;
+  }
+
+  return {
+    check(key: string, now = Date.now()): { allowed: boolean; retryAfterSeconds: number } {
+      const entry = getEntry(key, now);
+      if (!entry || entry.count < maxAttempts) {
+        return { allowed: true, retryAfterSeconds: 0 };
+      }
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+      };
+    },
+    hit(key: string, now = Date.now()): number {
+      const entry = getEntry(key, now);
+      if (!entry) {
+        attempts.set(key, { count: 1, resetAt: now + windowMs });
+        return 1;
+      }
+      entry.count += 1;
+      attempts.set(key, entry);
+      return entry.count;
+    },
+    clear(key: string): void {
+      attempts.delete(key);
+    },
+  };
+}
+
 

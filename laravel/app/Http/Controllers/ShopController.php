@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\StoreSetting;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class ShopController extends Controller
 {
@@ -23,6 +25,10 @@ class ShopController extends Controller
         $category = (string) $request->query('category', 'All Hampers');
 
         $query = Product::query()->latest();
+
+        if (Schema::hasColumn('products', 'is_active')) {
+            $query->where('is_active', true);
+        }
 
         if ($category !== '' && $category !== 'All Hampers') {
             $query->where('category', $category);
@@ -172,18 +178,33 @@ class ShopController extends Controller
             : $settings->delivery_inside_khulna;
         $total = $subtotal + $deliveryCharge;
 
-        $order = Order::create([
-            'order_number' => 'RG-' . (1040 + (Order::max('id') ?? 0) + 1),
-            'customer_name' => $validated['customer_name'],
-            'phone' => $validated['phone'],
-            'delivery_area' => $validated['delivery_area'],
-            'address' => $validated['address'],
-            'items' => $items,
-            'subtotal' => $subtotal,
-            'delivery_charge' => $deliveryCharge,
-            'total' => $total,
-            'status' => 'Pending',
-        ]);
+        $order = null;
+        $maxRetries = 5;
+
+        for ($attempt = 0; $attempt < $maxRetries; $attempt++) {
+            try {
+                $order = Order::create([
+                    'order_number' => Order::generateUniqueOrderNumber(),
+                    'customer_name' => $validated['customer_name'],
+                    'phone' => $validated['phone'],
+                    'delivery_area' => $validated['delivery_area'],
+                    'address' => $validated['address'],
+                    'items' => $items,
+                    'subtotal' => $subtotal,
+                    'delivery_charge' => $deliveryCharge,
+                    'total' => $total,
+                    'status' => 'Pending',
+                ]);
+                break;
+            } catch (QueryException $e) {
+                $sqlState = (string) ($e->errorInfo[0] ?? '');
+                $driverCode = (int) ($e->errorInfo[1] ?? 0);
+                $isDuplicate = $sqlState === '23000' || $driverCode === 1062;
+                if (!$isDuplicate || $attempt === $maxRetries - 1) {
+                    throw $e;
+                }
+            }
+        }
 
         session()->forget('cart');
 

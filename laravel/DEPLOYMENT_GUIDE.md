@@ -1,37 +1,52 @@
-# Rabbi's Garden — Laravel 11 Setup & Deployment Guide
+# Rabbi's Garden — Laravel 13 Setup & Deployment Guide
 
-## 1. Local Installation (Terminal Commands)
+> **Requirements:** PHP 8.3+, Composer 2.x, MySQL 8.0+ / MariaDB 10.6+ (no Vite or npm build step required).
+
+## 1. Install Dependencies & Generate `vendor/`
 
 ```bash
-# 1. Create a fresh Laravel 11 project
-composer create-project laravel/laravel rabbis-garden
-cd rabbis-garden
+cd laravel
+composer install
+cp .env.example .env
+php artisan key:generate
+```
 
-# 2. Ensure SQLite database file exists (or configure MySQL in .env)
-touch database/database.sqlite
+## 2. Configure MySQL in `.env`
 
-# 3. Create uploads directory for product images
-mkdir -p public/uploads/products
+```env
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=rabbis_garden
+DB_USERNAME=your_mysql_user
+DB_PASSWORD=your_mysql_password
+```
 
-# 4. Copy the provided files from /laravel/ into your Laravel project, then migrate & seed:
+## 3. Run Migrations & Seed Store Data
+
+```bash
 php artisan migrate --seed
-# Default Admin seeded in `admins` table:
-# Email: admin@rabbisgarden.com
-# Password: RabbisGarden2026! (change anytime inside /admin/settings)
+```
 
-# 5. Start the local PHP development server (no Vite or npm required!)
+> **Security Note:** `DatabaseSeeder` never overwrites existing admin accounts and never creates a weak/default password in production.
+
+## 4. Create the Initial Admin Account (Min 12-Character Password)
+
+```bash
+php artisan admin:setup
+```
+
+Or set `ADMIN_EMAIL` and a strong `ADMIN_PASSWORD` (12+ chars) temporarily in `.env` before running `php artisan db:seed`, then remove `ADMIN_PASSWORD` from `.env`.
+
+## 5. Run Locally
+
+```bash
 php artisan serve
 ```
 
-## 2. Free Hosting Tips
-
-### InfinityFree (Shared PHP + MySQL Hosting)
-1. Update `.env` with your InfinityFree MySQL host, database name, username, and password, and set `APP_ENV=production` and `APP_DEBUG=false`.
-2. Point your domain document root to `public/` (or place `.htaccess` in root redirecting requests to `public/`).
-3. Uploaded product images go directly into `public/uploads/products/` via `$file->move()`, so `php artisan storage:link` is never needed.
-4. Run `php artisan migrate --seed` locally against a local DB and import the SQL dump into phpMyAdmin if SSH is unavailable.
-
-### Render (Docker + PHP 8.2 Web Service)
-1. Add a `Dockerfile` using `php:8.2-apache`, enable `mod_rewrite`, set `DocumentRoot /var/www/html/public`, and run `composer install --no-dev --optimize-autoloader`.
-2. Set `APP_KEY` and your database connection variables in Render Environment Variables.
-3. Run `php artisan migrate --force --seed` in your container start command before launching Apache.
+## 6. InfinityFree / Shared Hosting Notes
+- Run `composer install --no-dev --optimize-autoloader` locally so `vendor/` is complete before uploading.
+- Point domain DocumentRoot to `public/` (never expose `.env`, `storage/`, or `app/`).
+- Export your migrated MySQL database as `.sql` and import it via phpMyAdmin.
+- Product & avatar uploads save directly to `public/uploads/products/` and `public/uploads/avatars/` (no `storage:link` needed).
+- Default `CACHE_STORE=file` and `SESSION_DRIVER=file` ensure login rate limiting and sessions work out of the box on shared hosting.
